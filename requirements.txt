@@ -1,0 +1,10 @@
+# Core dependencies
+requests>=2.31.0
+PyYAML>=6.0.1
+apprise>=1.7.0
+
+# Optional: For better SSL support
+certifi>=2023.11.17
+
+# Optional: For better HTTP/2 support
+urllib3>=2.0.0

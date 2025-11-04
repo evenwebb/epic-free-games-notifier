@@ -1,0 +1,60 @@
+# Epic Games Free Games Notifier Configuration
+# Copy this file to config.yaml and customize it with your settings
+
+# Apprise notification configuration
+# Supports multiple notification services - see https://github.com/caronc/apprise
+apprise:
+  # List of Apprise notification URLs
+  # Examples:
+  #   - Discord: discord://webhook_id/webhook_token
+  #   - Telegram: tgram://bottoken/ChatID
+  #   - Pushover: pover://user@token
+  #   - Email: mailto://user:pass@gmail.com
+  #   - Slack: slack://TokenA/TokenB/TokenC
+  #   - Many more supported - see Apprise documentation
+  urls:
+    - "discord://webhook_id/webhook_token"  # Replace with your webhook
+    # Add more notification services as needed
+    # - "tgram://bottoken/ChatID"
+    # - "pover://user@token"
+
+  # Whether to download and attach game images to notifications
+  download_images: true
+
+# Notification behavior settings
+notifications:
+  # Send notifications for games that are currently free
+  notify_current: true
+
+  # Send notifications for games that will be free in the future
+  notify_upcoming: false
+
+  # Send a summary notification after each run
+  send_summary: false
+
+  # Send notifications when errors occur
+  send_errors: true
+
+# Notification tracking database settings
+tracker:
+  # Path to SQLite database file for tracking sent notifications
+  db_path: "data/notifications.db"
+
+  # Number of days to keep notification history (0 = keep forever)
+  cleanup_days: 90
+
+# Logging configuration
+logging:
+  # Log level: DEBUG, INFO, WARNING, ERROR, CRITICAL
+  level: "INFO"
+
+  # Optional: Path to log file (leave empty to log to console only)
+  file: ""
+
+# Advanced settings
+advanced:
+  # API request timeout in seconds (connection, read)
+  api_timeout: [5, 30]
+
+  # Maximum image size in MB for notifications
+  max_image_size: 10

@@ -141,7 +141,7 @@ class EpicGamesClient:
         try:
             dt = datetime.fromisoformat(iso_date.replace('Z', '+00:00'))
             return dt.strftime('%b %d, %Y at %I:%M %p UTC')
-        except Exception as e:
+        except (ValueError, TypeError) as e:
             logger.warning(f"Failed to parse date '{iso_date}': {e}")
             return iso_date
 
@@ -165,7 +165,13 @@ class EpicGamesClient:
             )
             response.raise_for_status()
 
-            api_data = response.json()
+            try:
+                api_data = response.json()
+            except ValueError as e:
+                error_msg = f"Invalid JSON response from API: {e}"
+                logger.error(error_msg)
+                raise EpicGamesAPIError(error_msg) from e
+
             games_data = api_data.get('data', {}).get('Catalog', {}).get('searchStore', {}).get('elements', [])
 
             if not games_data:
@@ -241,7 +247,11 @@ class EpicGamesClient:
                     # Check if currently within the free period
                     if start <= now <= end:
                         image_url = self._get_game_image_url(game)
-                        game_id = game.get('id', game_link.split('/')[-1])
+                        # Safely extract game_id from link with fallback
+                        try:
+                            game_id = game.get('id') or game_link.split('/')[-1]
+                        except (IndexError, AttributeError):
+                            game_id = game.get('id', 'unknown')
 
                         current_games.append({
                             'id': game_id,
@@ -303,7 +313,11 @@ class EpicGamesClient:
                         continue
 
                     image_url = self._get_game_image_url(game)
-                    game_id = game.get('id', game_link.split('/')[-1])
+                    # Safely extract game_id from link with fallback
+                    try:
+                        game_id = game.get('id') or game_link.split('/')[-1]
+                    except (IndexError, AttributeError):
+                        game_id = game.get('id', 'unknown')
 
                     upcoming_games.append({
                         'id': game_id,

@@ -25,7 +25,10 @@ class NotificationTracker:
         self.db_path = Path(db_path)
 
         # Create data directory if it doesn't exist
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        except (PermissionError, OSError) as e:
+            raise RuntimeError(f"Failed to create database directory: {e}") from e
 
         # Initialize database
         self._init_database()
@@ -40,7 +43,7 @@ class NotificationTracker:
         """
         conn = None
         try:
-            conn = sqlite3.connect(self.db_path)
+            conn = sqlite3.connect(self.db_path, timeout=10.0)
             conn.row_factory = sqlite3.Row
             # Enable WAL mode for better concurrent access
             conn.execute("PRAGMA journal_mode=WAL")
@@ -48,6 +51,16 @@ class NotificationTracker:
             conn.execute("PRAGMA foreign_keys=ON")
             yield conn
             conn.commit()
+        except sqlite3.OperationalError as e:
+            if conn:
+                conn.rollback()
+            logger.error(f"Database operational error: {e}")
+            raise RuntimeError(f"Database operation failed: {e}") from e
+        except sqlite3.DatabaseError as e:
+            if conn:
+                conn.rollback()
+            logger.error(f"Database error: {e}")
+            raise
         except Exception:
             if conn:
                 conn.rollback()
@@ -178,6 +191,11 @@ class NotificationTracker:
         Returns:
             List of notification records
         """
+        # Validate and bound limit parameter
+        if not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer")
+        limit = min(limit, 1000)  # Cap at 1000 to prevent resource exhaustion
+
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
@@ -294,19 +312,17 @@ class NotificationTracker:
         with self._get_connection() as conn:
             cursor = conn.cursor()
 
-            # Total notifications
-            cursor.execute("SELECT COUNT(*) as total FROM notifications")
-            total = cursor.fetchone()['total']
+            # Optimized: Get notification stats in a single query
+            cursor.execute("""
+                SELECT
+                    COUNT(*) as total,
+                    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successful,
+                    SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as failed
+                FROM notifications
+            """)
+            notif_stats = dict(cursor.fetchone())
 
-            # Successful notifications
-            cursor.execute("SELECT COUNT(*) as successful FROM notifications WHERE success = 1")
-            successful = cursor.fetchone()['successful']
-
-            # Failed notifications
-            cursor.execute("SELECT COUNT(*) as failed FROM notifications WHERE success = 0")
-            failed = cursor.fetchone()['failed']
-
-            # Notifications by status
+            # Notifications by status (successful only)
             cursor.execute("""
                 SELECT status, COUNT(*) as count
                 FROM notifications
@@ -315,18 +331,19 @@ class NotificationTracker:
             """)
             by_status = {row['status']: row['count'] for row in cursor.fetchall()}
 
-            # Recent runs
+            # Run statistics
             cursor.execute("""
-                SELECT COUNT(*) as total_runs,
-                       SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successful_runs
+                SELECT
+                    COUNT(*) as total_runs,
+                    SUM(CASE WHEN success = 1 THEN 1 ELSE 0 END) as successful_runs
                 FROM runs
             """)
             runs_stats = dict(cursor.fetchone())
 
             return {
-                'total_notifications': total,
-                'successful_notifications': successful,
-                'failed_notifications': failed,
+                'total_notifications': notif_stats.get('total', 0),
+                'successful_notifications': notif_stats.get('successful', 0),
+                'failed_notifications': notif_stats.get('failed', 0),
                 'notifications_by_status': by_status,
                 'total_runs': runs_stats.get('total_runs', 0),
                 'successful_runs': runs_stats.get('successful_runs', 0)

@@ -76,6 +76,28 @@ class NotificationManager:
         if not image_url:
             return None
 
+        # Basic URL validation to prevent SSRF
+        if not image_url.startswith(('https://', 'http://')):
+            logger.warning(f"Invalid URL scheme: {image_url}")
+            return None
+
+        # Whitelist Epic Games CDN domains
+        allowed_domains = [
+            'cdn1.epicgames.com',
+            'cdn2.epicgames.com',
+            'cdn.cloudflare.steamstatic.com',  # Sometimes used
+            'static-assets-prod.epicgames.com'
+        ]
+
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(image_url)
+            if not any(parsed.netloc.endswith(domain) for domain in allowed_domains):
+                logger.warning(f"URL not from whitelisted domain: {parsed.netloc}")
+                # Don't fail, just log warning - Epic may add new CDNs
+        except Exception:
+            pass  # Continue anyway if URL parsing fails
+
         try:
             logger.debug(f"Downloading image from {image_url}")
 
@@ -88,11 +110,17 @@ class NotificationManager:
             )
             response.raise_for_status()
 
-            # Check content length
+            # Check content length with validation
             content_length = response.headers.get('content-length')
-            if content_length and int(content_length) > self.MAX_IMAGE_SIZE:
-                logger.warning(f"Image too large: {content_length} bytes")
-                return None
+            if content_length:
+                try:
+                    size = int(content_length)
+                    if size > self.MAX_IMAGE_SIZE:
+                        logger.warning(f"Image too large: {size} bytes")
+                        return None
+                except (ValueError, TypeError) as e:
+                    logger.warning(f"Invalid content-length header: {content_length}")
+                    # Continue anyway, will check during download
 
             # Determine file extension
             content_type = response.headers.get('content-type', '')
@@ -112,21 +140,30 @@ class NotificationManager:
                 prefix='epic_game_'
             )
 
-            # Download in chunks
+            # Download in chunks with proper cleanup
             downloaded_size = 0
-            for chunk in response.iter_content(chunk_size=8192):
-                if chunk:
-                    downloaded_size += len(chunk)
-                    if downloaded_size > self.MAX_IMAGE_SIZE:
-                        temp_file.close()
-                        Path(temp_file.name).unlink(missing_ok=True)
-                        logger.warning(f"Image exceeded size limit during download")
-                        return None
-                    temp_file.write(chunk)
+            try:
+                for chunk in response.iter_content(chunk_size=8192):
+                    if chunk:
+                        downloaded_size += len(chunk)
+                        if downloaded_size > self.MAX_IMAGE_SIZE:
+                            temp_file.close()
+                            Path(temp_file.name).unlink(missing_ok=True)
+                            logger.warning(f"Image exceeded size limit during download")
+                            return None
+                        temp_file.write(chunk)
 
-            temp_file.close()
-            logger.debug(f"Downloaded image to {temp_file.name}")
-            return Path(temp_file.name)
+                temp_file.close()
+                logger.debug(f"Downloaded image to {temp_file.name}")
+                return Path(temp_file.name)
+            except Exception:
+                # Ensure temp_file is closed on any error
+                try:
+                    temp_file.close()
+                    Path(temp_file.name).unlink(missing_ok=True)
+                except:
+                    pass
+                raise
 
         except requests.exceptions.Timeout:
             logger.warning(f"Timeout downloading image from {image_url}")
@@ -134,6 +171,10 @@ class NotificationManager:
 
         except requests.exceptions.RequestException as e:
             logger.warning(f"Failed to download image from {image_url}: {e}")
+            return None
+
+        except (IOError, OSError) as e:
+            logger.error(f"File I/O error downloading image: {e}")
             return None
 
         except Exception as e:
@@ -268,9 +309,16 @@ class NotificationManager:
         try:
             logger.info("Sending error notification")
 
+            # Sanitize error message (truncate if too long, remove sensitive data)
+            sanitized_msg = str(error_message)[:500]  # Limit length
+            # Remove potential file paths that might contain usernames
+            import re
+            sanitized_msg = re.sub(r'/[Uu]sers?/[^/\s]+', '/Users/***', sanitized_msg)
+            sanitized_msg = re.sub(r'C:\\[Uu]sers?\\[^\\]+', 'C:\\Users\\***', sanitized_msg)
+
             success = self.apprise.notify(
                 title="Epic Games Notifier - Error",
-                body=f"An error occurred:\n\n{error_message}",
+                body=f"An error occurred:\n\n{sanitized_msg}",
                 notify_type=apprise.NotifyType.FAILURE
             )
 
@@ -305,8 +353,13 @@ class NotificationManager:
         try:
             logger.info("Sending summary notification")
 
+            # Validate and limit new_games list to prevent DoS
+            if not isinstance(new_games, list):
+                new_games = []
+            new_games = new_games[:50]  # Limit to 50 games max
+
             if new_games:
-                game_list = "\n".join(f"• {game}" for game in new_games)
+                game_list = "\n".join(f"• {str(game)[:100]}" for game in new_games)  # Truncate long names
                 body = (
                     f"Epic Games Notifier Summary\n\n"
                     f"Games checked: {games_checked}\n"

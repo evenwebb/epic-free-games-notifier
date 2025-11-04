@@ -38,13 +38,19 @@ def setup_logging(log_level: str = 'INFO', log_file: Optional[str] = None):
     # Add file handler if log file specified
     if log_file:
         log_path = Path(log_file)
-        log_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+        except (PermissionError, OSError) as e:
+            print(f"Warning: Could not create log directory: {e}", file=sys.stderr)
+            return
 
-        file_handler = logging.FileHandler(log_file)
-        file_handler.setLevel(getattr(logging, log_level.upper(), logging.INFO))
-        file_handler.setFormatter(logging.Formatter(log_format, datefmt=date_format))
-
-        logging.getLogger().addHandler(file_handler)
+        try:
+            file_handler = logging.FileHandler(log_file)
+            file_handler.setLevel(getattr(logging, log_level.upper(), logging.INFO))
+            file_handler.setFormatter(logging.Formatter(log_format, datefmt=date_format))
+            logging.getLogger().addHandler(file_handler)
+        except (IOError, OSError) as e:
+            print(f"Warning: Could not create log file: {e}", file=sys.stderr)
 
 
 def load_config(config_path: str = 'config.yaml') -> dict:
@@ -61,7 +67,16 @@ def load_config(config_path: str = 'config.yaml') -> dict:
         FileNotFoundError: If config file doesn't exist
         ValueError: If config is invalid
     """
-    config_file = Path(config_path)
+    # Validate config path to prevent path traversal
+    config_file = Path(config_path).resolve()
+
+    # Basic path traversal check
+    try:
+        config_file.relative_to(Path.cwd())
+    except ValueError:
+        # File is outside current directory, only allow if absolute path is used explicitly
+        if not Path(config_path).is_absolute():
+            raise ValueError(f"Config path appears to use path traversal: {config_path}")
 
     if not config_file.exists():
         raise FileNotFoundError(
@@ -69,8 +84,13 @@ def load_config(config_path: str = 'config.yaml') -> dict:
             f"Please create one based on config.example.yaml"
         )
 
-    with open(config_file, 'r', encoding='utf-8') as f:
-        config = yaml.safe_load(f)
+    try:
+        with open(config_file, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+    except yaml.YAMLError as e:
+        raise ValueError(f"Invalid YAML in config file: {e}") from e
+    except (IOError, OSError) as e:
+        raise RuntimeError(f"Failed to read config file: {e}") from e
 
     # Validate required fields
     if not config:
@@ -199,10 +219,16 @@ def run_notifier(config: dict, test_mode: bool = False, stats_only: bool = False
         new_games = []
 
         for game in games:
-            game_id = game['id']
-            game_title = game['title']
-            status = game['status']
-            start_date = game['start_date']
+            # Safely extract game data with error handling
+            try:
+                game_id = game['id']
+                game_title = game['title']
+                status = game['status']
+                start_date = game['start_date']
+                end_date = game['end_date']
+            except KeyError as e:
+                logger.warning(f"Game missing required field {e}, skipping")
+                continue
 
             # Check if already notified
             if tracker.was_notified(game_id, status, start_date):
@@ -232,7 +258,7 @@ def run_notifier(config: dict, test_mode: bool = False, stats_only: bool = False
                 game_title=game_title,
                 status=status,
                 start_date=start_date,
-                end_date=game['end_date'],
+                end_date=end_date,
                 success=success,
                 error_message=None if success else "Failed to send notification"
             )
@@ -292,8 +318,8 @@ def run_notifier(config: dict, test_mode: bool = False, stats_only: bool = False
         if send_errors:
             try:
                 notif_manager.send_error_notification(error_msg)
-            except:
-                pass  # Don't fail if error notification fails
+            except Exception as notif_err:
+                logger.error(f"Failed to send error notification: {notif_err}")
 
         # Record failed run
         try:
@@ -303,8 +329,8 @@ def run_notifier(config: dict, test_mode: bool = False, stats_only: bool = False
                 success=False,
                 error_message=str(e)
             )
-        except:
-            pass  # Don't fail if recording fails
+        except Exception as track_err:
+            logger.error(f"Failed to record failed run: {track_err}")
 
         sys.exit(1)
 

@@ -1,270 +1,274 @@
-# Epic Games Free Games Notifier
+<div align="center">
 
-A lightweight Python application that monitors the Epic Games Store for free games and sends notifications via Apprise. Never miss a free game again!
+# Epic Free Games Notifier
+
+**Watch the Epic Games Store for free weekly games and notify yourself with [Apprise](https://github.com/caronc/apprise).**
+
+[![Python 3](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+
+[**Quick start**](#quick-start) · [**Install**](#installation) · [**Configuration**](#configuration) · [**Usage**](#usage) · [**How it works**](#how-it-works)
+
+</div>
+
+---
+
+## Overview
+
+Small **Python CLI** that calls Epic’s public store API (`freeGamesPromotions`), filters **currently free** and **upcoming** promotions, optionally attaches cover art, and sends alerts through any channel Apprise supports. A **SQLite** database remembers what you already notified so you don’t get spammed on every cron run.
+
+> **Disclaimer:** Unofficial project; not affiliated with Epic Games, Inc. Epic trademarks belong to their owner.
+
+---
 
 ## Features
 
-- 🎮 **Automatic Detection**: Monitors Epic Games Store for current and upcoming free games
-- 🔔 **Multi-Platform Notifications**: Uses Apprise to support 80+ notification services (Discord, Telegram, Pushover, Email, Slack, etc.)
-- 🖼️ **Image Attachments**: Includes game cover images in notifications
-- 📊 **Smart Tracking**: Prevents duplicate notifications using SQLite database
-- ⚙️ **Flexible Configuration**: Easy YAML-based configuration
-- 🔒 **Secure**: No hardcoded credentials, proper error handling
-- 🚀 **Optimized**: Efficient with retry logic and connection pooling
-- 📝 **Comprehensive Logging**: Detailed logs for monitoring and debugging
+| | |
+| --- | --- |
+| **Store API** | Uses Epic’s JSON endpoint (no HTML scraping) |
+| **Notifications** | Discord, Telegram, email, Slack, Pushover, [80+ services](https://github.com/caronc/apprise#supported-notifications) via Apprise |
+| **Deduping** | SQLite tracker keyed by game id, status, and offer window |
+| **Images** | Optional cover download + attach (service-dependent) |
+| **Config** | YAML: URLs, region (`epic.*`), image size limit, logging, API timeouts |
+| **Ops** | Retries on transient HTTP errors, logs partial API `errors` when Epic returns them alongside data |
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/evenwebb/epic-free-games-notifier.git
+cd epic-free-games-notifier
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp config.example.yaml config.yaml
+# Edit config.yaml — set real Apprise URLs
+python -m epic_games_notifier --test
+python -m epic_games_notifier
+```
+
+You can also run the legacy wrapper `python epic_notifier.py` or install the package and use the **`epic-notifier`** console script:
+
+```bash
+pip install .
+epic-notifier --test
+```
+
+---
 
 ## Installation
 
-1. **Clone or download this directory**
+**Prerequisites:** Python **3.9+**, outbound HTTPS, and an [Apprise](https://github.com/caronc/apprise)-compatible notification URL.
 
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+1. Clone the repository (or download the source).
+2. `pip install -r requirements.txt` (or `pip install .` from the repo root).
+3. Copy `config.example.yaml` → `config.yaml` and add your notification URLs.
 
-3. **Create configuration file**
-   ```bash
-   cp config.example.yaml config.yaml
-   ```
-
-4. **Edit config.yaml** and add your Apprise notification URLs
+---
 
 ## Configuration
 
-The `config.yaml` file controls all aspects of the notifier. Here's what you can configure:
+Main file: **`config.yaml`** (create from `config.example.yaml`). Keep it out of git; it can contain secrets.
 
-### Apprise URLs
+| Section | Purpose |
+| --- | --- |
+| `apprise.urls` | One or more Apprise URLs ([syntax](https://github.com/caronc/apprise)) |
+| `apprise.download_images` | Attach cover images when possible |
+| `notifications.*` | Current vs upcoming, summary, error alerts |
+| `tracker.*` | SQLite path, history retention (`cleanup_days`, `0` = keep forever) |
+| `logging` | Default `level` and optional `file`; **CLI `--log-level` / `--log-file` override** when passed |
+| `epic` | Optional `locale`, `country`, `allow_countries` for the store API |
+| `advanced.api_timeout` | `[connect_sec, read_sec]` for Epic API requests |
+| `advanced.max_image_size` | Cover image download limit in **MB** (default 10) |
 
-Add one or more notification service URLs. Examples:
+Example snippet:
 
 ```yaml
+epic:
+  locale: en-US
+  country: US
+  allow_countries: US
+
 apprise:
   urls:
     - "discord://webhook_id/webhook_token"
-    - "tgram://bottoken/ChatID"
-    - "pover://user@token"
-    - "mailto://user:pass@gmail.com"
-```
+  download_images: true
 
-See [Apprise documentation](https://github.com/caronc/apprise) for all supported services.
-
-### Notification Settings
-
-```yaml
 notifications:
-  notify_current: true      # Notify for currently free games
-  notify_upcoming: false    # Notify for upcoming free games
-  send_summary: false       # Send summary after each run
-  send_errors: true         # Send notifications on errors
-```
+  notify_current: true
+  notify_upcoming: false
+  send_summary: false
+  send_errors: true
 
-### Tracking Database
-
-```yaml
 tracker:
-  db_path: "data/notifications.db"  # SQLite database path
-  cleanup_days: 90                  # Keep history for 90 days
+  db_path: "data/notifications.db"
+  cleanup_days: 90
+
+logging:
+  level: "INFO"
+  file: ""
+
+advanced:
+  api_timeout: [5, 30]
+  max_image_size: 10
 ```
+
+### Development tests
+
+```bash
+pip install -r requirements-dev.txt   # or: pip install -e ".[dev]"
+pytest
+```
+
+---
 
 ## Usage
 
-### Basic Usage
+| Command | Description |
+| --- | --- |
+| `python -m epic_games_notifier` | Fetch offers, notify for new games, update DB |
+| `epic-notifier` | Same, if installed via `pip install .` |
+| `--test` | Send a one-off test notification |
+| `--stats` | Print notification / run statistics |
+| `-c other.yaml` | Alternate config path |
+| `--log-level DEBUG` | Verbose logs (overrides config `logging.level`) |
+| `--log-file logs/app.log` | Log file (overrides config `logging.file`) |
 
-Run the notifier:
 ```bash
-python epic_notifier.py
+python -m epic_games_notifier --help
 ```
 
-### Test Notifications
+### Scheduling
 
-Send a test notification to verify your configuration:
-```bash
-python epic_notifier.py --test
-```
+**cron (Linux / macOS)** — example hourly:
 
-### View Statistics
-
-View notification history and statistics:
-```bash
-python epic_notifier.py --stats
-```
-
-### Custom Config File
-
-Use a different configuration file:
-```bash
-python epic_notifier.py --config my_config.yaml
-```
-
-### Debug Mode
-
-Enable detailed logging:
-```bash
-python epic_notifier.py --log-level DEBUG
-```
-
-### Save Logs to File
-
-Write logs to a file:
-```bash
-python epic_notifier.py --log-file logs/notifier.log
-```
-
-## Scheduling
-
-### Linux/macOS (cron)
-
-Edit your crontab:
-```bash
-crontab -e
-```
-
-Add a line to run every hour:
 ```cron
-0 * * * * cd /path/to/epic-games-notifier && /usr/bin/python3 epic_notifier.py
+0 * * * * cd /path/to/epic-free-games-notifier && /path/to/python -m epic_games_notifier
 ```
 
-Or run twice daily at 10 AM and 6 PM:
-```cron
-0 10,18 * * * cd /path/to/epic-games-notifier && /usr/bin/python3 epic_notifier.py
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+  A[Epic store API] --> B[epic_client]
+  B --> C[cli]
+  C --> D{Already notified?}
+  D -->|no| E[notifications]
+  D -->|yes| F[Skip]
+  E --> G[Apprise]
+  C --> H[(tracker SQLite)]
 ```
 
-### Windows (Task Scheduler)
+1. **Fetch** — GET `freeGamesPromotions` (`epic_games_notifier.epic_client`). If the payload includes GraphQL-style `errors` but still returns `data`, a **warning** is logged and processing continues.
+2. **Parse** — Current vs upcoming 100%-off windows; store URLs use your configured **`epic.locale`** in the path.
+3. **Dedupe** — `epic_games_notifier.tracker` checks prior sends for the same game id, status, and start time.
+4. **Notify** — Build message, optional image (downloads reuse one HTTP session), send via Apprise.
+5. **Cleanup** — Trim old rows per `cleanup_days` (no-op when `cleanup_days <= 0`).
 
-1. Open Task Scheduler
-2. Create Basic Task
-3. Set trigger (e.g., Daily at 10:00 AM)
-4. Action: Start a program
-5. Program: `python.exe`
-6. Arguments: `epic_notifier.py`
-7. Start in: `C:\path\to\epic-games-notifier`
+---
 
-### Docker
+## Project layout
 
-Create a `Dockerfile`:
-```dockerfile
-FROM python:3.11-slim
-
-WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-CMD ["python", "epic_notifier.py"]
+```
+epic-free-games-notifier/
+├── epic_games_notifier/      # installable package
+│   ├── __init__.py
+│   ├── __main__.py           # python -m epic_games_notifier
+│   ├── cli.py                # argparse + orchestration
+│   ├── config.py             # YAML load / validate / logging setup
+│   ├── epic_client.py        # Epic Store API
+│   ├── notifications.py    # Apprise + image download
+│   └── tracker.py            # SQLite history
+├── tests/                    # pytest
+├── epic_notifier.py          # thin wrapper (legacy cron paths)
+├── config.example.yaml
+├── pyproject.toml            # metadata + epic-notifier console script
+├── requirements.txt
+├── requirements-dev.txt
+├── pytest.ini
+└── data/                     # runtime (path from config)
 ```
 
-Build and run:
+---
+
+## Dependencies
+
+| Package | Role |
+| --- | --- |
+| [requests](https://pypi.org/project/requests/) | HTTP client with retries |
+| [PyYAML](https://pypi.org/project/PyYAML/) | Config parsing |
+| [Apprise](https://pypi.org/project/apprise/) | Multi-service notifications |
+| [urllib3](https://pypi.org/project/urllib3/) / [certifi](https://pypi.org/project/certifi/) | TLS / HTTP stack |
+
+Refresh occasionally:
+
 ```bash
-docker build -t epic-notifier .
-docker run -v $(pwd)/config.yaml:/app/config.yaml -v $(pwd)/data:/app/data epic-notifier
+pip install --upgrade -r requirements.txt
 ```
 
-Use with cron for scheduling:
-```cron
-0 * * * * docker run --rm -v /path/to/config.yaml:/app/config.yaml -v /path/to/data:/app/data epic-notifier
-```
+---
 
-## Command-Line Options
+## Security
 
-```
-usage: epic_notifier.py [-h] [-c CONFIG] [-t] [-s] [-l {DEBUG,INFO,WARNING,ERROR,CRITICAL}] [-f LOG_FILE]
+- Do **not** commit real `config.yaml` or Apprise URLs with tokens.
+- Restrict permissions: `chmod 600 config.yaml`
+- Review URLs before sharing configs or logs.
 
-options:
-  -h, --help            Show help message
-  -c, --config CONFIG   Path to config file (default: config.yaml)
-  -t, --test           Send test notification and exit
-  -s, --stats          Show statistics and exit
-  -l, --log-level      Set logging level (default: INFO)
-  -f, --log-file       Write logs to file
-```
-
-## Security Best Practices
-
-1. **Never commit `config.yaml`** with real credentials to version control
-2. **Use environment variables** for sensitive data in production
-3. **Restrict file permissions** on config.yaml: `chmod 600 config.yaml`
-4. **Regularly update dependencies**: `pip install --upgrade -r requirements.txt`
-5. **Review Apprise URLs** before sharing configuration files
+---
 
 ## Troubleshooting
 
-### No notifications received
+<details>
+<summary><strong>No notifications</strong></summary>
 
-1. Run with `--test` flag to verify notification setup
-2. Check logs with `--log-level DEBUG`
-3. Verify Apprise URL format in config.yaml
-4. Ensure firewall allows outbound connections
+1. Run `python -m epic_games_notifier --test` (or `epic-notifier --test`).
+2. Use `--log-level DEBUG` (or set `logging.level` in YAML).
+3. Confirm Apprise URL format and outbound firewall rules.
 
-### Duplicate notifications
+</details>
 
-- The tracker database prevents duplicates automatically
-- Check that the database file is persisted between runs
-- Verify `db_path` in config.yaml is correct
+<details>
+<summary><strong>Duplicates</strong></summary>
 
-### Images not attaching
+- Ensure the same `tracker.db_path` is used every run (stable path on disk between runs).
+- Confirm the DB file is not deleted between cron invocations.
 
-1. Check `download_images: true` in config.yaml
-2. Verify internet connection for image downloads
-3. Some notification services don't support image attachments
-4. Check logs for download errors
+</details>
 
-## File Structure
+<details>
+<summary><strong>No images</strong></summary>
 
-```
-epic-games-notifier/
-├── epic_notifier.py           # Main application script
-├── epic_games.py              # Epic Games API client
-├── notification_manager.py    # Apprise notification handler
-├── tracker.py                 # Notification tracking database
-├── config.example.yaml        # Example configuration
-├── config.yaml               # Your configuration (create this)
-├── requirements.txt          # Python dependencies
-├── README.md                 # This file
-└── data/                     # Created automatically
-    └── notifications.db      # SQLite tracking database
-```
+- Some providers don’t support attachments; try another service or disable `download_images` to rule out download issues.
 
-## How It Works
+</details>
 
-1. **Fetch**: Queries Epic Games Store API for free games
-2. **Process**: Identifies currently free and upcoming free games
-3. **Check**: Queries local database to see if notification was already sent
-4. **Download**: Downloads game cover images (if enabled)
-5. **Notify**: Sends notifications via Apprise to your configured services
-6. **Track**: Records sent notifications to prevent duplicates
-7. **Cleanup**: Periodically removes old tracking records
+<details>
+<summary><strong>Warnings about Epic API “partial” errors</strong></summary>
 
-## Supported Notification Services
+Epic sometimes returns `errors` next to valid `data` (e.g. missing nested fields for one offer). The notifier logs a warning and keeps processing. If listings look wrong, run with `DEBUG` and check the log line.
 
-Apprise supports 80+ services including:
+</details>
 
-- **Messaging**: Discord, Slack, Telegram, Microsoft Teams, Mattermost
-- **Email**: Gmail, Outlook, SMTP, Mailgun, SendGrid
-- **Push**: Pushover, Pushbullet, Prowl, Notify My Android
-- **SMS**: Twilio, MessageBird, Nexmo
-- **Social**: Twitter
-- **Home Automation**: Home Assistant, IFTTT
-- **And many more!**
-
-See the [full list](https://github.com/caronc/apprise#supported-notifications).
-
-## Performance
-
-- **Fast**: Uses connection pooling and HTTP/2
-- **Reliable**: Automatic retry logic with exponential backoff
-- **Efficient**: SQLite database for fast duplicate checking
-- **Lightweight**: Minimal dependencies and resource usage
+---
 
 ## Contributing
 
-Found a bug or have a feature request? Feel free to open an issue or submit a pull request!
+Issues and pull requests are welcome in [**evenwebb/epic-free-games-notifier**](https://github.com/evenwebb/epic-free-games-notifier).
 
-## License
+---
 
-This project is provided as-is for personal use. Epic Games and the Epic Games logo are trademarks of Epic Games, Inc.
+## License & trademark
 
-## Disclaimer
+This program is licensed under the **GNU General Public License v3.0** — see the [`LICENSE`](LICENSE) file. **Epic Games** and related marks are trademarks of Epic Games, Inc.; this project is unofficial and not endorsed by Epic.
 
-This is an unofficial tool and is not affiliated with, endorsed by, or connected to Epic Games, Inc. Use at your own discretion.
+---
+
+<div align="center">
+
+**Repository:** [github.com/evenwebb/epic-free-games-notifier](https://github.com/evenwebb/epic-free-games-notifier)
+
+If this saved you a missed free game, consider starring the repo.
+
+</div>

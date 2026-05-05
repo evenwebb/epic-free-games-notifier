@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "epic-free-games-notifier"
+version = "1.0.0"
+description = "Notify when Epic Games Store offers free games (via Apprise)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-only" }
+dependencies = [
+    "requests>=2.31.0",
+    "PyYAML>=6.0.1",
+    "apprise>=1.7.0",
+    "certifi>=2023.11.17",
+    "urllib3>=2.0.0",
+]
+
+[project.scripts]
+epic-notifier = "epic_games_notifier.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["epic_games_notifier*"]

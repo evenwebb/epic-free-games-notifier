@@ -1,6 +1,12 @@
 # Epic Games Free Games Notifier Configuration
 # Copy this file to config.yaml and customize it with your settings
 
+# Epic Games Store API query parameters (optional; defaults: en-US / US)
+epic:
+  locale: en-US
+  country: US
+  allow_countries: US
+
 # Apprise notification configuration
 # Supports multiple notification services - see https://github.com/caronc/apprise
 apprise:
@@ -43,12 +49,9 @@ tracker:
   # Number of days to keep notification history (0 = keep forever)
   cleanup_days: 90
 
-# Logging configuration
+# Logging (optional). CLI --log-level / --log-file override these when you pass them.
 logging:
-  # Log level: DEBUG, INFO, WARNING, ERROR, CRITICAL
   level: "INFO"
-
-  # Optional: Path to log file (leave empty to log to console only)
   file: ""
 
 # Advanced settings

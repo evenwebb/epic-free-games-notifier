@@ -76,7 +76,7 @@ class NotificationTracker:
             """)
             cur.execute("""
                 CREATE INDEX IF NOT EXISTS idx_notifications_sent_at
-                ON notifications(sent_at DESC)
+                ON notifications(sent_at)
             """)
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS runs (
@@ -158,17 +158,6 @@ class NotificationTracker:
                 games_checked,
                 notifications_sent,
             )
-
-    def get_run_history(self, limit: int = 50) -> List[Dict[str, Any]]:
-        with self._connection() as conn:
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT run_at, games_checked, notifications_sent, success, error_message
-                FROM runs
-                ORDER BY run_at DESC
-                LIMIT ?
-            """, (limit,))
-            return [dict(row) for row in cur.fetchall()]
 
     def cleanup_old_records(self, days: int = 90) -> None:
         if days <= 0:

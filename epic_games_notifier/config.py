@@ -42,11 +42,9 @@ def setup_logging(log_level: str = 'INFO', log_file: Optional[str] = None) -> No
 def load_config(config_path: str = 'config.yaml') -> dict[str, Any]:
     config_file = Path(config_path).resolve()
 
-    try:
-        config_file.relative_to(Path.cwd())
-    except ValueError:
-        if not Path(config_path).is_absolute():
-            raise ValueError(f"Config path appears to use path traversal: {config_path}") from None
+    # Reject paths containing '..' segments (path traversal)
+    if '..' in Path(config_path).parts:
+        raise ValueError(f"Config path must not contain '..': {config_path}")
 
     if not config_file.exists():
         raise FileNotFoundError(

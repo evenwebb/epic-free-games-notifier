@@ -113,12 +113,16 @@ class NotificationService:
                     logger.warning("Invalid content-length header: %s", content_length)
 
             content_type = response.headers.get('content-type', '')
-            if 'jpeg' in content_type or 'jpg' in content_type:
-                suffix = '.jpg'
-            elif 'png' in content_type:
-                suffix = '.png'
-            elif 'webp' in content_type:
-                suffix = '.webp'
+            ct_lower = content_type.lower()
+            if ct_lower.startswith('image/'):
+                if 'jpeg' in ct_lower or 'jpg' in ct_lower:
+                    suffix = '.jpg'
+                elif 'png' in ct_lower:
+                    suffix = '.png'
+                elif 'webp' in ct_lower:
+                    suffix = '.webp'
+                else:
+                    suffix = '.jpg'
             else:
                 suffix = '.jpg'
 
@@ -165,6 +169,8 @@ class NotificationService:
             status = game.get('status', 'current')
             link = game.get('link', '')
             image_url = game.get('image_url')
+            description = (game.get('description') or '').strip()
+            desc_line = f"\n\n{description}" if description else ''
 
             if status == 'upcoming' and not notify_upcoming:
                 logger.debug("Skipping upcoming game notification: %s", title)
@@ -177,6 +183,7 @@ class NotificationService:
                     f"{title} is currently free on Epic Games Store!\n\n"
                     f"Free until: {end_date}\n"
                     f"Claim it now: {link}"
+                    f"{desc_line}"
                 )
             else:
                 subject = f"🔔 {title} will be FREE soon!"
@@ -187,6 +194,7 @@ class NotificationService:
                     f"Available: {start_date}\n"
                     f"Until: {end_date}\n"
                     f"Store link: {link}"
+                    f"{desc_line}"
                 )
 
             image_path: Optional[Path] = None
@@ -300,7 +308,3 @@ class NotificationService:
         except Exception as e:
             logger.error("Error sending summary notification: %s", e)
             return False
-
-
-# Backward-compatible alias
-NotificationManager = NotificationService

@@ -7,7 +7,7 @@ name = "epic-free-games-notifier"
 version = "1.0.0"
 description = "Notify when Epic Games Store offers free games (via Apprise)"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = { text = "GPL-3.0-only" }
 dependencies = [
     "requests>=2.31.0",

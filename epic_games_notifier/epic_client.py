@@ -17,6 +17,18 @@ class EpicGamesAPIError(Exception):
     """Raised when the Epic store API request or payload handling fails."""
 
 
+class EpicGamesTimeoutError(EpicGamesAPIError):
+    """Request to the Epic API timed out."""
+
+
+class EpicGamesRequestError(EpicGamesAPIError):
+    """HTTP error from the Epic API."""
+
+
+class EpicGamesParseError(EpicGamesAPIError):
+    """Failed to parse the Epic API response."""
+
+
 class EpicGamesClient:
     """Fetches free-game promotions from the Epic Games Store JSON endpoint."""
 
@@ -49,6 +61,8 @@ class EpicGamesClient:
             self._params['country'] = country
         if allow_countries is not None:
             self._params['allowCountries'] = allow_countries
+        elif country is not None:
+            self._params['allowCountries'] = country
         self._store_locale = self._params.get('locale') or self.DEFAULT_PARAMS['locale']
         self.session = self._create_session()
 
@@ -118,14 +132,14 @@ class EpicGamesClient:
             )
             response.raise_for_status()
         except requests.exceptions.Timeout as e:
-            raise EpicGamesAPIError(f"Request timed out: {e}") from e
+            raise EpicGamesTimeoutError(f"Request timed out: {e}") from e
         except requests.exceptions.RequestException as e:
-            raise EpicGamesAPIError(f"Request failed: {e}") from e
+            raise EpicGamesRequestError(f"Request failed: {e}") from e
 
         try:
             api_data = response.json()
         except ValueError as e:
-            raise EpicGamesAPIError(f"Invalid JSON response from API: {e}") from e
+            raise EpicGamesParseError(f"Invalid JSON response from API: {e}") from e
 
         api_errors = api_data.get('errors')
         if api_errors:
@@ -148,7 +162,7 @@ class EpicGamesClient:
             search_store = catalog.get('searchStore') or {}
             raw_elements = search_store.get('elements')
         except (AttributeError, TypeError) as e:
-            raise EpicGamesAPIError(f"Failed to parse API response: {e}") from e
+            raise EpicGamesParseError(f"Failed to parse API response: {e}") from e
 
         if raw_elements is None:
             games_data: List[Dict[str, Any]] = []
